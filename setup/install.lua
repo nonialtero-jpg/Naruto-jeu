@@ -37,6 +37,15 @@ if not playerScripts then
 	playerScripts.Parent = StarterPlayer
 end
 
+local function ResetClientScript(name, className, source)
+	for _, old in ipairs(playerScripts:GetChildren()) do
+		if old.Name == "StatsGui" or old.Name == "RerollGui" or old.Name == "InventoryGui" then
+			old:Destroy()
+		end
+	end
+	ResetScript(playerScripts, name, className, source)
+end
+
 ResetScript(shared, "Config", "ModuleScript", [==[return {
 	RerollCost = 100,
 	DuplicateRefund = 50,
@@ -48,6 +57,7 @@ ResetScript(shared, "Config", "ModuleScript", [==[return {
 	DummyMaxHealth = 1000,
 	DummyRespawnDelay = 5,
 	SaveDebounce = 5,
+	OwnerUserIds = {},
 	DataStoreName = "ShinobiProfiles",
 }
 ]==])
@@ -169,6 +179,8 @@ ResetScript(shared, "Remotes", "ModuleScript", [==[return {
 	Unequip = "ShinobiUnequip",
 	UseJutsu = "ShinobiUseJutsu",
 	JutsuResult = "ShinobiJutsuResult",
+	AdminAction = "ShinobiAdminAction",
+	AdminResult = "ShinobiAdminResult",
 }
 ]==])
 
@@ -233,7 +245,16 @@ local function ComputePower(profile)
 	return power
 end
 
-local function PublicProfile(profile)
+function ProfileService.IsAdmin(player)
+	for _, id in ipairs(Config.OwnerUserIds) do
+		if id == player.UserId then
+			return true
+		end
+	end
+	return false
+end
+
+local function PublicProfile(profile, player)
 	return {
 		Shards = profile.Shards,
 		Inventory = profile.Inventory,
@@ -242,6 +263,7 @@ local function PublicProfile(profile)
 		LastFarm = profile.LastFarm,
 		TotalRerolls = profile.TotalRerolls,
 		Power = ComputePower(profile),
+		IsAdmin = ProfileService.IsAdmin(player),
 	}
 end
 
@@ -252,7 +274,7 @@ function ProfileService.Sync(player)
 	end
 	local remote = ReplicatedStorage:FindFirstChild(Remotes.ProfileUpdate)
 	if remote then
-		remote:FireClient(player, PublicProfile(profile))
+		remote:FireClient(player, PublicProfile(profile, player))
 	end
 end
 
@@ -686,6 +708,60 @@ end
 return InventoryService
 ]==])
 
+ResetScript(services, "AdminService", "ModuleScript", [==[local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local shared = ReplicatedStorage:WaitForChild("Shared")
+local Database = require(shared:WaitForChild("Database"))
+local Remotes = require(shared:WaitForChild("Remotes"))
+local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
+
+local AdminService = {}
+
+local function GiveItem(profile, itemId)
+	local item = Database.GetById(itemId)
+	if not item then
+		return "Item inconnu."
+	end
+	for _, owned in ipairs(profile.Inventory) do
+		if owned.Id == itemId then
+			return "Tu possèdes déjà : " .. item.Name
+		end
+	end
+	local instance = { UID = profile.NextUID, Id = itemId }
+	profile.NextUID = profile.NextUID + 1
+	table.insert(profile.Inventory, instance)
+	return "Item donné : " .. item.Name
+end
+
+function AdminService.Start()
+	ReplicatedStorage:WaitForChild(Remotes.AdminAction).OnServerEvent:Connect(function(player, payload)
+		local resultRemote = ReplicatedStorage:WaitForChild(Remotes.AdminResult)
+		if not ProfileService.IsAdmin(player) then
+			resultRemote:FireClient(player, { Ok = false, Message = "Accès refusé : réservé au propriétaire." })
+			return
+		end
+		local profile = ProfileService.Get(player)
+		if not profile or type(payload) ~= "table" then
+			return
+		end
+		local message
+		if payload.Action == "Shards" and type(payload.Value) == "number" then
+			local amount = math.clamp(math.floor(payload.Value), 0, 1000000)
+			profile.Shards = profile.Shards + amount
+			message = "+" .. amount .. " éclats"
+		elseif payload.Action == "Item" and type(payload.Value) == "string" then
+			message = GiveItem(profile, payload.Value)
+		else
+			message = "Action invalide."
+		end
+		ProfileService.MarkDirty(player)
+		resultRemote:FireClient(player, { Ok = true, Message = message })
+	end)
+end
+
+return AdminService
+]==])
+
 ResetScript(ServerScriptService, "Bootstrap", "Script", [==[local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -705,11 +781,13 @@ local ProfileService = require(services:WaitForChild("ProfileService"))
 local TrainingService = require(services:WaitForChild("TrainingService"))
 local RerollService = require(services:WaitForChild("RerollService"))
 local InventoryService = require(services:WaitForChild("InventoryService"))
+local AdminService = require(services:WaitForChild("AdminService"))
 
 ProfileService.Start()
 TrainingService.Start()
 RerollService.Start()
 InventoryService.Start()
+AdminService.Start()
 ]==])
 
 ResetScript(playerScripts, "UIUtils", "ModuleScript", [==[local UIUtils = {}
@@ -733,226 +811,7 @@ end
 return UIUtils
 ]==])
 
-ResetScript(playerScripts, "StatsGui", "LocalScript", [==[local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local player = Players.LocalPlayer
-local shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(shared:WaitForChild("Config"))
-local Database = require(shared:WaitForChild("Database"))
-local Remotes = require(shared:WaitForChild("Remotes"))
-local UIUtils = require(script.Parent:WaitForChild("UIUtils"))
-
-local screenGui = UIUtils.Create("ScreenGui", player:WaitForChild("PlayerGui"), { Name = "ShinobiStats" })
-
-local panel = UIUtils.Create("Frame", screenGui, {
-	Name = "StatsPanel",
-	Size = UDim2.fromOffset(280, 150),
-	Position = UDim2.fromOffset(10, 10),
-	BackgroundColor3 = Color3.fromRGB(30, 30, 40),
-	BorderSizePixel = 0,
-})
-UIUtils.Corner(panel, 8)
-
-local function MakeLabel(name, position)
-	return UIUtils.Create("TextLabel", panel, {
-		Name = name,
-		Size = UDim2.fromOffset(260, 24),
-		Position = position,
-		BackgroundTransparency = 1,
-		Font = Enum.Font.Gotham,
-		TextSize = 18,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = Color3.fromRGB(230, 230, 230),
-		Text = "...",
-	})
-end
-
-local shardsLabel = MakeLabel("ShardsLabel", UDim2.fromOffset(10, 10))
-local powerLabel = MakeLabel("PowerLabel", UDim2.fromOffset(10, 36))
-local kageLabel = MakeLabel("KageLabel", UDim2.fromOffset(10, 62))
-
-local farmButton = UIUtils.Create("TextButton", panel, {
-	Name = "FarmButton",
-	Size = UDim2.fromOffset(260, 36),
-	Position = UDim2.fromOffset(10, 100),
-	BackgroundColor3 = Color3.fromRGB(60, 120, 200),
-	Font = Enum.Font.GothamBold,
-	TextSize = 16,
-	Text = "Entraînement (+éclats)",
-	TextColor3 = Color3.fromRGB(255, 255, 255),
-})
-UIUtils.Corner(farmButton, 6)
-
-local profile = nil
-local farmReadyAt = 0
-
-local function Refresh()
-	if not profile then
-		return
-	end
-	shardsLabel.Text = "Éclats : " .. profile.Shards
-	powerLabel.Text = "Puissance : " .. profile.Power
-	local kageText = "Kage : aucun"
-	if profile.KageEquipped then
-		for _, owned in ipairs(profile.Inventory) do
-			if owned.UID == profile.KageEquipped then
-				local item = Database.GetById(owned.Id)
-				if item then
-					kageText = "Kage : " .. item.Name
-				end
-			end
-		end
-	end
-	kageLabel.Text = kageText
-	farmReadyAt = (profile.LastFarm or 0) + Config.FarmCooldown
-end
-
-ReplicatedStorage:WaitForChild(Remotes.ProfileUpdate).OnClientEvent:Connect(function(data)
-	profile = data
-	Refresh()
-end)
-
-ReplicatedStorage:WaitForChild(Remotes.FarmResult).OnClientEvent:Connect(function(result)
-	farmReadyAt = result.ReadyAt
-end)
-
-farmButton.Activated:Connect(function()
-	ReplicatedStorage:WaitForChild(Remotes.Farm):FireServer()
-end)
-
-task.spawn(function()
-	local syncRequest = ReplicatedStorage:WaitForChild(Remotes.SyncRequest)
-	syncRequest:FireServer()
-	while true do
-		task.wait(0.5)
-		local remaining = farmReadyAt - os.time()
-		if remaining > 0 then
-			farmButton.Text = "Recharge : " .. math.ceil(remaining) .. " s"
-		else
-			farmButton.Text = "Entraînement (+éclats)"
-		end
-	end
-end)
-]==])
-
-ResetScript(playerScripts, "RerollGui", "LocalScript", [==[local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local player = Players.LocalPlayer
-local shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(shared:WaitForChild("Config"))
-local Database = require(shared:WaitForChild("Database"))
-local Rarities = require(shared:WaitForChild("Rarities"))
-local Remotes = require(shared:WaitForChild("Remotes"))
-local UIUtils = require(script.Parent:WaitForChild("UIUtils"))
-
-local screenGui = UIUtils.Create("ScreenGui", player:WaitForChild("PlayerGui"), { Name = "ShinobiReroll" })
-
-local panel = UIUtils.Create("Frame", screenGui, {
-	Name = "RerollPanel",
-	Size = UDim2.fromOffset(320, 210),
-	Position = UDim2.fromOffset(-330, -220),
-	AnchorPoint = Vector2.new(1, 1),
-	BackgroundColor3 = Color3.fromRGB(30, 30, 40),
-	BorderSizePixel = 0,
-})
-UIUtils.Corner(panel, 8)
-
-local titleLabel = UIUtils.Create("TextLabel", panel, {
-	Name = "Title",
-	Size = UDim2.fromOffset(300, 30),
-	Position = UDim2.fromOffset(10, 10),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 20,
-	TextColor3 = Color3.fromRGB(255, 255, 255),
-	Text = "Reroll de techniques",
-})
-
-local rouletteLabel = UIUtils.Create("TextLabel", panel, {
-	Name = "Roulette",
-	Size = UDim2.fromOffset(300, 40),
-	Position = UDim2.fromOffset(10, 50),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 22,
-	TextColor3 = Color3.fromRGB(200, 200, 200),
-	Text = " ? ? ? ",
-})
-
-local resultLabel = UIUtils.Create("TextLabel", panel, {
-	Name = "Result",
-	Size = UDim2.fromOffset(300, 30),
-	Position = UDim2.fromOffset(10, 95),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.Gotham,
-	TextSize = 16,
-	TextWrapped = true,
-	TextColor3 = Color3.fromRGB(200, 200, 200),
-	Text = "",
-})
-
-local rerollButton = UIUtils.Create("TextButton", panel, {
-	Name = "RerollButton",
-	Size = UDim2.fromOffset(300, 40),
-	Position = UDim2.fromOffset(10, 155),
-	BackgroundColor3 = Color3.fromRGB(140, 60, 200),
-	Font = Enum.Font.GothamBold,
-	TextSize = 18,
-	Text = "Reroll (" .. Config.RerollCost .. " éclats)",
-	TextColor3 = Color3.fromRGB(255, 255, 255),
-})
-UIUtils.Corner(rerollButton, 6)
-
-local rolling = false
-
-local function PlayRoulette(result)
-	rolling = true
-	rerollButton.Active = false
-	local items = Database.GetAll()
-	local startTime = os.clock()
-	task.spawn(function()
-		while os.clock() - startTime < 2.5 do
-			local item = items[math.random(1, #items)]
-			rouletteLabel.Text = item.Name
-			rouletteLabel.TextColor3 = Rarities[item.Rarity].Color
-			task.wait(0.08)
-		end
-		local item = Database.GetById(result.Id)
-		rouletteLabel.Text = item.Name
-		rouletteLabel.TextColor3 = Rarities[item.Rarity].Color
-		if result.IsNew then
-			resultLabel.Text = Rarities[item.Rarity].Name .. " : nouvelle technique obtenue !"
-			resultLabel.TextColor3 = Color3.fromRGB(120, 255, 120)
-		else
-			resultLabel.Text = "Doublon : +" .. result.Refund .. " éclats remboursés."
-			resultLabel.TextColor3 = Color3.fromRGB(255, 200, 120)
-		end
-		rolling = false
-		rerollButton.Active = true
-	end)
-end
-
-rerollButton.Activated:Connect(function()
-	if rolling then
-		return
-	end
-	resultLabel.Text = ""
-	ReplicatedStorage:WaitForChild(Remotes.Reroll):FireServer()
-end)
-
-ReplicatedStorage:WaitForChild(Remotes.RerollResult).OnClientEvent:Connect(function(result)
-	if result.Error then
-		resultLabel.Text = result.Error
-		resultLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
-		return
-	end
-	PlayRoulette(result)
-end)
-]==])
-
-ResetScript(playerScripts, "InventoryGui", "LocalScript", [==[local Players = game:GetService("Players")
+ResetClientScript("MainMenu", "LocalScript", [==[local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -967,33 +826,44 @@ local UIUtils = require(script.Parent:WaitForChild("UIUtils"))
 local RarityOrder = { Mythic = 5, Legendary = 4, Epic = 3, Rare = 2, Common = 1 }
 local TypeNames = { Jutsu = "Jutsu", KekkeiGenkai = "Kekkei Genkai", Kage = "Kage" }
 
-local screenGui = UIUtils.Create("ScreenGui", player:WaitForChild("PlayerGui"), { Name = "ShinobiInventory" })
+local ColorPanel = Color3.fromRGB(30, 30, 40)
+local ColorButton = Color3.fromRGB(60, 120, 200)
+local ColorSlot = Color3.fromRGB(50, 50, 65)
+local ColorText = Color3.fromRGB(230, 230, 230)
 
-local toggleButton = UIUtils.Create("TextButton", screenGui, {
-	Name = "ToggleButton",
-	Size = UDim2.fromOffset(120, 40),
-	Position = UDim2.new(1, -130, 0, 10),
-	BackgroundColor3 = Color3.fromRGB(60, 120, 200),
-	Font = Enum.Font.GothamBold,
-	TextSize = 16,
-	Text = "Inventaire",
-	TextColor3 = Color3.fromRGB(255, 255, 255),
-})
-UIUtils.Corner(toggleButton, 6)
+local screenGui = UIUtils.Create("ScreenGui", player:WaitForChild("PlayerGui"), { Name = "ShinobiMenu" })
 
-local panel = UIUtils.Create("Frame", screenGui, {
-	Name = "InventoryPanel",
-	Size = UDim2.fromOffset(440, 540),
-	Position = UDim2.new(1, -10, 0.5, 0),
-	AnchorPoint = Vector2.new(1, 0.5),
-	BackgroundColor3 = Color3.fromRGB(30, 30, 40),
-	BorderSizePixel = 0,
-	Visible = false,
-})
-UIUtils.Corner(panel, 8)
+local function MakePanel(name, size, position, anchor)
+	local panel = UIUtils.Create("Frame", screenGui, {
+		Name = name,
+		Size = size,
+		Position = position,
+		AnchorPoint = anchor or Vector2.new(0, 0),
+		BackgroundColor3 = ColorPanel,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	UIUtils.Corner(panel, 8)
+	return panel
+end
 
-local function MakeLabel(name, text, position, size)
-	return UIUtils.Create("TextLabel", panel, {
+local function MakeButton(parent, name, text, position, size, color)
+	local button = UIUtils.Create("TextButton", parent, {
+		Name = name,
+		Text = text,
+		Position = position,
+		Size = size,
+		BackgroundColor3 = color or ColorButton,
+		Font = Enum.Font.GothamBold,
+		TextSize = 16,
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+	})
+	UIUtils.Corner(button, 6)
+	return button
+end
+
+local function MakeLabel(parent, name, text, position, size)
+	return UIUtils.Create("TextLabel", parent, {
 		Name = name,
 		Text = text,
 		Position = position,
@@ -1002,22 +872,71 @@ local function MakeLabel(name, text, position, size)
 		Font = Enum.Font.Gotham,
 		TextSize = 16,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = Color3.fromRGB(220, 220, 220),
+		TextColor3 = ColorText,
 	})
 end
 
-MakeLabel("Title", "Inventaire", UDim2.fromOffset(10, 10), UDim2.fromOffset(420, 30))
-MakeLabel("EquippedTitle", "Équipé", UDim2.fromOffset(10, 45), UDim2.fromOffset(420, 24))
+local function MakeCloseButton(parent)
+	return MakeButton(parent, "Close", "X", UDim2.new(1, -42, 0, 8), UDim2.fromOffset(32, 32), Color3.fromRGB(180, 60, 60))
+end
+
+local statsPanel = UIUtils.Create("Frame", screenGui, {
+	Name = "StatsPanel",
+	Size = UDim2.fromOffset(280, 150),
+	Position = UDim2.fromOffset(10, 10),
+	BackgroundColor3 = ColorPanel,
+	BorderSizePixel = 0,
+})
+UIUtils.Corner(statsPanel, 8)
+
+local shardsLabel = MakeLabel(statsPanel, "ShardsLabel", "...", UDim2.fromOffset(10, 10), UDim2.fromOffset(260, 24))
+local powerLabel = MakeLabel(statsPanel, "PowerLabel", "...", UDim2.fromOffset(10, 36), UDim2.fromOffset(260, 24))
+local kageLabel = MakeLabel(statsPanel, "KageLabel", "...", UDim2.fromOffset(10, 62), UDim2.fromOffset(260, 24))
+local farmButton = MakeButton(statsPanel, "FarmButton", "Entraînement (+éclats)", UDim2.fromOffset(10, 100), UDim2.fromOffset(260, 36))
+
+local menuButton = MakeButton(screenGui, "MenuButton", "Menu", UDim2.new(1, -130, 0, 10), UDim2.fromOffset(120, 40))
+
+local mainMenu = MakePanel("MainMenu", UDim2.fromOffset(360, 320), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+local menuTitle = MakeLabel(mainMenu, "Title", "Shinobi Reroll", UDim2.fromOffset(20, 16), UDim2.fromOffset(320, 34))
+menuTitle.Font = Enum.Font.GothamBold
+menuTitle.TextSize = 24
+menuTitle.TextXAlignment = Enum.TextXAlignment.Center
+local rerollOpenButton = MakeButton(mainMenu, "OpenReroll", "Reroll (roue)", UDim2.fromOffset(20, 70), UDim2.fromOffset(320, 44), Color3.fromRGB(140, 60, 200))
+local inventoryOpenButton = MakeButton(mainMenu, "OpenInventory", "Inventaire", UDim2.fromOffset(20, 124), UDim2.fromOffset(320, 44))
+local adminOpenButton = MakeButton(mainMenu, "OpenAdmin", "Admin", UDim2.fromOffset(20, 178), UDim2.fromOffset(320, 44))
+adminOpenButton.Visible = false
+local menuCloseButton = MakeButton(mainMenu, "CloseMenu", "Fermer", UDim2.fromOffset(20, 250), UDim2.fromOffset(320, 44), Color3.fromRGB(90, 90, 110))
+
+local rerollPanel = MakePanel("RerollPanel", UDim2.fromOffset(320, 230), UDim2.new(1, -10, 1, -10), Vector2.new(1, 1))
+local rerollTitle = MakeLabel(rerollPanel, "Title", "Reroll de techniques", UDim2.fromOffset(10, 10), UDim2.fromOffset(260, 30))
+rerollTitle.Font = Enum.Font.GothamBold
+rerollTitle.TextSize = 20
+local rerollCloseButton = MakeCloseButton(rerollPanel)
+local rouletteLabel = MakeLabel(rerollPanel, "Roulette", " ? ? ? ", UDim2.fromOffset(10, 50), UDim2.fromOffset(300, 40))
+rouletteLabel.Font = Enum.Font.GothamBold
+rouletteLabel.TextSize = 22
+rouletteLabel.TextXAlignment = Enum.TextXAlignment.Center
+rouletteLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+local rerollResultLabel = MakeLabel(rerollPanel, "Result", "", UDim2.fromOffset(10, 95), UDim2.fromOffset(300, 40))
+rerollResultLabel.TextWrapped = true
+local rerollButton = MakeButton(rerollPanel, "RerollButton", "Reroll (" .. Config.RerollCost .. " éclats)", UDim2.fromOffset(10, 165), UDim2.fromOffset(300, 44), Color3.fromRGB(140, 60, 200))
+
+local inventoryPanel = MakePanel("InventoryPanel", UDim2.fromOffset(440, 540), UDim2.new(1, -10, 0.5, 0), Vector2.new(1, 0.5))
+local inventoryTitle = MakeLabel(inventoryPanel, "Title", "Inventaire", UDim2.fromOffset(10, 10), UDim2.fromOffset(380, 30))
+inventoryTitle.Font = Enum.Font.GothamBold
+inventoryTitle.TextSize = 20
+local inventoryCloseButton = MakeCloseButton(inventoryPanel)
+MakeLabel(inventoryPanel, "EquippedTitle", "Équipé", UDim2.fromOffset(10, 45), UDim2.fromOffset(420, 24))
 
 local slotButtons = {}
 local useButtons = {}
 
 local function MakeSlotButton(name, position, width)
-	local button = UIUtils.Create("TextButton", panel, {
+	local button = UIUtils.Create("TextButton", inventoryPanel, {
 		Name = name,
 		Size = UDim2.fromOffset(width, 34),
 		Position = position,
-		BackgroundColor3 = Color3.fromRGB(50, 50, 65),
+		BackgroundColor3 = ColorSlot,
 		Font = Enum.Font.Gotham,
 		TextSize = 15,
 		Text = "...",
@@ -1030,27 +949,18 @@ end
 for slot = 1, Config.MaxTechniqueSlots do
 	local y = 75 + (slot - 1) * 40
 	slotButtons[slot] = MakeSlotButton("Slot" .. slot, UDim2.fromOffset(10, y), 300)
-	useButtons[slot] = UIUtils.Create("TextButton", panel, {
-		Name = "Use" .. slot,
-		Size = UDim2.fromOffset(110, 34),
-		Position = UDim2.fromOffset(315, y),
-		BackgroundColor3 = Color3.fromRGB(60, 120, 200),
-		Font = Enum.Font.GothamBold,
-		TextSize = 14,
-		Text = "Utiliser",
-		TextColor3 = Color3.fromRGB(255, 255, 255),
-	})
-	UIUtils.Corner(useButtons[slot], 6)
+	useButtons[slot] = MakeButton(inventoryPanel, "Use" .. slot, "Utiliser", UDim2.fromOffset(315, y), UDim2.fromOffset(110, 34))
+	useButtons[slot].TextSize = 14
 end
 
 slotButtons.Kage = MakeSlotButton("KageSlot", UDim2.fromOffset(10, 195), 420)
 
-local messageLabel = MakeLabel("Message", "", UDim2.fromOffset(10, 235), UDim2.fromOffset(420, 40))
+local messageLabel = MakeLabel(inventoryPanel, "Message", "", UDim2.fromOffset(10, 235), UDim2.fromOffset(420, 40))
 messageLabel.TextWrapped = true
 
-MakeLabel("ListTitle", "Techniques possédées (clic pour équiper)", UDim2.fromOffset(10, 280), UDim2.fromOffset(420, 24))
+MakeLabel(inventoryPanel, "ListTitle", "Techniques possédées (clic pour équiper)", UDim2.fromOffset(10, 280), UDim2.fromOffset(420, 24))
 
-local listFrame = UIUtils.Create("ScrollingFrame", panel, {
+local listFrame = UIUtils.Create("ScrollingFrame", inventoryPanel, {
 	Name = "ItemList",
 	Size = UDim2.fromOffset(420, 210),
 	Position = UDim2.fromOffset(10, 310),
@@ -1063,6 +973,29 @@ UIUtils.Create("UIListLayout", listFrame, {
 	SortOrder = Enum.SortOrder.LayoutOrder,
 	Padding = UDim.new(0, 4),
 })
+
+local adminPanel = MakePanel("AdminPanel", UDim2.fromOffset(360, 360), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+local adminTitle = MakeLabel(adminPanel, "Title", "Admin - Propriétaire", UDim2.fromOffset(20, 16), UDim2.fromOffset(320, 34))
+adminTitle.Font = Enum.Font.GothamBold
+adminTitle.TextSize = 22
+adminTitle.TextXAlignment = Enum.TextXAlignment.Center
+local adminCloseButton = MakeCloseButton(adminPanel)
+local adminMessageLabel = MakeLabel(adminPanel, "Message", "", UDim2.fromOffset(20, 312), UDim2.fromOffset(320, 40))
+adminMessageLabel.TextWrapped = true
+
+local function MakeAdminButton(name, text, y, action, value)
+	local button = MakeButton(adminPanel, name, text, UDim2.fromOffset(20, y), UDim2.fromOffset(320, 40))
+	button.Activated:Connect(function()
+		ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = action, Value = value })
+	end)
+	return button
+end
+
+MakeAdminButton("Give500", "+500 éclats", 70, "Shards", 500)
+MakeAdminButton("Give5000", "+5000 éclats", 118, "Shards", 5000)
+MakeAdminButton("GiveRasengan", "Donner Rasengan", 166, "Item", "rasengan")
+MakeAdminButton("GiveRinnegan", "Donner Rinnegan", 214, "Item", "rinnegan")
+MakeAdminButton("GiveKage", "Donner Kage Suprême", 262, "Item", "kage_supreme")
 
 local hitMarker = UIUtils.Create("TextLabel", screenGui, {
 	Name = "HitMarker",
@@ -1077,8 +1010,10 @@ local hitMarker = UIUtils.Create("TextLabel", screenGui, {
 })
 
 local profile = nil
+local farmReadyAt = 0
 local pendingSlot = nil
 local slotReadyAt = {}
+local rolling = false
 
 local function ItemByUID(uid)
 	if not profile or not uid or uid == 0 then
@@ -1090,6 +1025,20 @@ local function ItemByUID(uid)
 		end
 	end
 	return nil
+end
+
+local function RefreshStats()
+	if not profile then
+		return
+	end
+	shardsLabel.Text = "Éclats : " .. profile.Shards
+	powerLabel.Text = "Puissance : " .. profile.Power
+	local kageText = "Kage : aucun"
+	local kageItem = ItemByUID(profile.KageEquipped)
+	if kageItem then
+		kageText = "Kage : " .. kageItem.Name
+	end
+	kageLabel.Text = kageText
 end
 
 local function RefreshSlots()
@@ -1141,7 +1090,7 @@ local function RebuildList()
 			Name = "Item_" .. item.Id,
 			Size = UDim2.new(1, -20, 0, 34),
 			LayoutOrder = order,
-			BackgroundColor3 = Color3.fromRGB(50, 50, 65),
+			BackgroundColor3 = ColorSlot,
 			Font = Enum.Font.Gotham,
 			TextSize = 15,
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -1172,10 +1121,83 @@ local function ShowHitMarker(damage)
 	tween:Play()
 end
 
-ReplicatedStorage:WaitForChild(Remotes.ProfileUpdate).OnClientEvent:Connect(function(data)
-	profile = data
-	RefreshSlots()
-	RebuildList()
+local function PlayRoulette(result)
+	rolling = true
+	rerollButton.Active = false
+	local items = Database.GetAll()
+	local startTime = os.clock()
+	task.spawn(function()
+		while os.clock() - startTime < 2.5 do
+			local item = items[math.random(1, #items)]
+			rouletteLabel.Text = item.Name
+			rouletteLabel.TextColor3 = Rarities[item.Rarity].Color
+			task.wait(0.08)
+		end
+		local item = Database.GetById(result.Id)
+		rouletteLabel.Text = item.Name
+		rouletteLabel.TextColor3 = Rarities[item.Rarity].Color
+		if result.IsNew then
+			rerollResultLabel.Text = Rarities[item.Rarity].Name .. " : nouvelle technique obtenue !"
+			rerollResultLabel.TextColor3 = Color3.fromRGB(120, 255, 120)
+		else
+			rerollResultLabel.Text = "Doublon : +" .. result.Refund .. " éclats remboursés."
+			rerollResultLabel.TextColor3 = Color3.fromRGB(255, 200, 120)
+		end
+		rolling = false
+		rerollButton.Active = true
+	end)
+end
+
+local function OpenPanel(panel)
+	mainMenu.Visible = false
+	rerollPanel.Visible = false
+	inventoryPanel.Visible = false
+	adminPanel.Visible = false
+	panel.Visible = true
+	if panel == inventoryPanel then
+		RebuildList()
+	end
+end
+
+menuButton.Activated:Connect(function()
+	if mainMenu.Visible then
+		mainMenu.Visible = false
+	else
+		OpenPanel(mainMenu)
+	end
+end)
+rerollOpenButton.Activated:Connect(function()
+	OpenPanel(rerollPanel)
+end)
+inventoryOpenButton.Activated:Connect(function()
+	OpenPanel(inventoryPanel)
+end)
+adminOpenButton.Activated:Connect(function()
+	OpenPanel(adminPanel)
+end)
+menuCloseButton.Activated:Connect(function()
+	mainMenu.Visible = false
+end)
+rerollCloseButton.Activated:Connect(function()
+	rerollPanel.Visible = false
+end)
+inventoryCloseButton.Activated:Connect(function()
+	inventoryPanel.Visible = false
+end)
+adminCloseButton.Activated:Connect(function()
+	adminPanel.Visible = false
+end)
+
+farmButton.Activated:Connect(function()
+	ReplicatedStorage:WaitForChild(Remotes.Farm):FireServer()
+end)
+
+rerollButton.Activated:Connect(function()
+	if rolling then
+		return
+	end
+	rerollResultLabel.Text = ""
+	ReplicatedStorage:WaitForChild(Remotes.Reroll):FireServer()
 end)
 
 for slot = 1, Config.MaxTechniqueSlots do
@@ -1192,8 +1214,26 @@ slotButtons.Kage.Activated:Connect(function()
 	ReplicatedStorage:WaitForChild(Remotes.Unequip):FireServer({ Slot = "Kage" })
 end)
 
-toggleButton.Activated:Connect(function()
-	panel.Visible = not panel.Visible
+ReplicatedStorage:WaitForChild(Remotes.ProfileUpdate).OnClientEvent:Connect(function(data)
+	profile = data
+	RefreshStats()
+	RefreshSlots()
+	RebuildList()
+	adminOpenButton.Visible = profile.IsAdmin == true
+	farmReadyAt = (profile.LastFarm or 0) + Config.FarmCooldown
+end)
+
+ReplicatedStorage:WaitForChild(Remotes.FarmResult).OnClientEvent:Connect(function(result)
+	farmReadyAt = result.ReadyAt
+end)
+
+ReplicatedStorage:WaitForChild(Remotes.RerollResult).OnClientEvent:Connect(function(result)
+	if result.Error then
+		rerollResultLabel.Text = result.Error
+		rerollResultLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+		return
+	end
+	PlayRoulette(result)
 end)
 
 ReplicatedStorage:WaitForChild(Remotes.JutsuResult).OnClientEvent:Connect(function(result)
@@ -1218,13 +1258,24 @@ ReplicatedStorage:WaitForChild(Remotes.JutsuResult).OnClientEvent:Connect(functi
 	end
 end)
 
+ReplicatedStorage:WaitForChild(Remotes.AdminResult).OnClientEvent:Connect(function(result)
+	adminMessageLabel.Text = result.Message
+end)
+
 task.spawn(function()
+	ReplicatedStorage:WaitForChild(Remotes.SyncRequest):FireServer()
 	while true do
 		task.wait(0.5)
+		local remaining = farmReadyAt - os.time()
+		if remaining > 0 then
+			farmButton.Text = "Recharge : " .. math.ceil(remaining) .. " s"
+		else
+			farmButton.Text = "Entraînement (+éclats)"
+		end
 		for slot = 1, Config.MaxTechniqueSlots do
-			local remaining = (slotReadyAt[slot] or 0) - os.time()
-			if remaining > 0 then
-				useButtons[slot].Text = "Recharge " .. math.ceil(remaining) .. "s"
+			local cooldown = (slotReadyAt[slot] or 0) - os.time()
+			if cooldown > 0 then
+				useButtons[slot].Text = "Recharge " .. math.ceil(cooldown) .. "s"
 			else
 				useButtons[slot].Text = "Utiliser"
 			end

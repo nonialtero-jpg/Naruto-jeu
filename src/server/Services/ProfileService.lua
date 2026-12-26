@@ -59,7 +59,16 @@ local function ComputePower(profile)
 	return power
 end
 
-local function PublicProfile(profile)
+function ProfileService.IsAdmin(player)
+	for _, id in ipairs(Config.OwnerUserIds) do
+		if id == player.UserId then
+			return true
+		end
+	end
+	return false
+end
+
+local function PublicProfile(profile, player)
 	return {
 		Shards = profile.Shards,
 		Inventory = profile.Inventory,
@@ -68,6 +77,7 @@ local function PublicProfile(profile)
 		LastFarm = profile.LastFarm,
 		TotalRerolls = profile.TotalRerolls,
 		Power = ComputePower(profile),
+		IsAdmin = ProfileService.IsAdmin(player),
 	}
 end
 
@@ -78,7 +88,7 @@ function ProfileService.Sync(player)
 	end
 	local remote = ReplicatedStorage:FindFirstChild(Remotes.ProfileUpdate)
 	if remote then
-		remote:FireClient(player, PublicProfile(profile))
+		remote:FireClient(player, PublicProfile(profile, player))
 	end
 end
 

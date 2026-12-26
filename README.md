@@ -12,6 +12,9 @@ Jeu Roblox de ninja inspiré de Shinobi Life Origin : reroll de jutsus, kekkei g
 - Dummy d'entraînement pour tester les jutsus : dégâts, barre de vie, recharge
 - Bouton Entraînement pour farmer des éclats (60 s de recharge)
 - Sauvegarde automatique des profils (DataStore)
+- Interface avec **menu principal** : bouton Menu pour accéder au reroll (roue), à l'inventaire et à l'admin
+- Boutons **X** pour fermer chaque panneau
+- Commandes **Admin réservées au propriétaire** : donner des éclats et des items
 
 ## Arborescence
 
@@ -34,7 +37,7 @@ Le script `setup/install.lua` installe **tout le jeu en un seul copier-coller** 
 4. Colle le code dans la zone de commande et exécute-le (bouton à droite de la zone).
 5. Attends le message « Installation terminée », puis clique sur **Play**.
 
-Le script réinstalle proprement `Shared`, `Services`, `Bootstrap` et les scripts client. Le reste de ta map n'est pas touché.
+Le script réinstalle proprement `Shared`, `Services`, `Bootstrap` et les scripts client (il supprime aussi les anciennes interfaces). Le reste de ta map n'est pas touché.
 
 ## Installation manuelle (fichier par fichier)
 
@@ -48,20 +51,32 @@ Le script réinstalle proprement `Shared`, `Services`, `Bootstrap` et les script
 | `src/server/Services/*.lua` | `ServerStorage/Services` | ModuleScript |
 | `src/server/Bootstrap.server.lua` | `ServerScriptService` | Script |
 | `src/client/UIUtils.lua` | `StarterPlayer/StarterPlayerScripts` | ModuleScript |
-| `src/client/*.client.lua` | `StarterPlayer/StarterPlayerScripts` | LocalScript |
+| `src/client/MainMenu.client.lua` | `StarterPlayer/StarterPlayerScripts` | LocalScript |
 
 4. Dans les paramètres du jeu (Game Settings > Security), active **API Access** pour permettre la sauvegarde des profils en Studio.
-5. Lance le test : la barre de stats apparaît en haut à gauche, le panneau de reroll en bas à droite, le bouton Inventaire en haut à droite.
+5. Lance le test : la barre de stats apparaît en haut à gauche et le bouton **Menu** en haut à droite.
 
 ## Contrôles
 
+- **Menu** (haut droite) : ouvre le menu principal.
+- **Reroll (roue)** : dans le menu, lance la roulette pour débloquer une technique aléatoire (100 éclats).
+- **Inventaire** : dans le menu ; clic sur une technique pour l'équiper, clic sur un slot équipé pour le retirer. Bouton **X** pour fermer.
 - **Entraînement** (haut gauche) : rapporte 40 à 120 éclats, 60 s de recharge.
-- **Reroll** (bas droite) : dépense 100 éclats pour obtenir une technique aléatoire.
-- **Inventaire** (haut droite) : clic sur une technique pour l'équiper, clic sur un slot équipé pour le retirer.
-- **Utiliser** : lance le jutsu équipé du slot ; vise le dummy d'entraînement pour infliger des dégâts.
+- **Utiliser** : dans l'inventaire, lance le jutsu équipé du slot ; vise le dummy d'entraînement pour infliger des dégâts.
+- **Admin** : dans le menu, visible uniquement pour le propriétaire du jeu.
+
+## Permissions administrateur
+
+Seul le propriétaire du jeu peut utiliser le panneau **Admin** : donner des éclats ou des items. Les autres joueurs n'ont pas accès (vérification côté serveur).
+
+Pour activer, mets ton **UserId Roblox** dans `src/shared/Config.lua` :
+
+`OwnerUserIds = { 123456789 }`
+
+(remplace `123456789` par ton UserId)
 
 ## Personnalisation
 
-- `src/shared/Config.lua` : coût du reroll, gains du farm, probabilités de doublon, etc.
+- `src/shared/Config.lua` : coût du reroll, gains du farm, UserIds des admins, etc.
 - `src/shared/Rarities.lua` : poids et couleurs des raretés.
 - `src/shared/Database.lua` : techniques (noms, dégâts, cooldowns, puissance).

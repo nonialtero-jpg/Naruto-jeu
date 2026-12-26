@@ -9,5 +9,6 @@ return {
 	DummyMaxHealth = 1000,
 	DummyRespawnDelay = 5,
 	SaveDebounce = 5,
+	OwnerUserIds = {},
 	DataStoreName = "ShinobiProfiles",
 }

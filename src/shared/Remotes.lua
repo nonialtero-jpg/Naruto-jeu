@@ -9,4 +9,6 @@ return {
 	Unequip = "ShinobiUnequip",
 	UseJutsu = "ShinobiUseJutsu",
 	JutsuResult = "ShinobiJutsuResult",
+	AdminAction = "ShinobiAdminAction",
+	AdminResult = "ShinobiAdminResult",
 }
