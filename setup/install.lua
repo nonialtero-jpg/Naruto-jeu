@@ -181,6 +181,7 @@ ResetScript(shared, "Remotes", "ModuleScript", [==[return {
 	JutsuResult = "ShinobiJutsuResult",
 	AdminAction = "ShinobiAdminAction",
 	AdminResult = "ShinobiAdminResult",
+	FlyInput = "ShinobiFlyInput",
 }
 ]==])
 
@@ -430,7 +431,7 @@ function TrainingService.DamageDummy(part, amount)
 end
 
 function TrainingService.Start()
-	CreateDummy(Vector3.new(0, 5, 20))
+	CreateDummy(Vector3.new(0, 5, 40))
 
 	ReplicatedStorage:WaitForChild(Remotes.Farm).OnServerEvent:Connect(function(player)
 		local profile = ProfileService.Get(player)
@@ -601,6 +602,7 @@ local Database = require(shared:WaitForChild("Database"))
 local Remotes = require(shared:WaitForChild("Remotes"))
 local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
 local TrainingService = require(script.Parent:WaitForChild("TrainingService"))
+local VFXService = require(script.Parent:WaitForChild("VFXService"))
 
 local InventoryService = {}
 
@@ -630,6 +632,7 @@ local function OnEquip(player, payload)
 		profile.Equipped[slot] = instance.UID
 	end
 	ProfileService.MarkDirty(player)
+	VFXService.UpdateEyes(player)
 end
 
 local function OnUnequip(player, payload)
@@ -647,6 +650,7 @@ local function OnUnequip(player, payload)
 		profile.Equipped[slot] = 0
 	end
 	ProfileService.MarkDirty(player)
+	VFXService.UpdateEyes(player)
 end
 
 local function OnUseJutsu(player, payload)
@@ -683,18 +687,25 @@ local function OnUseJutsu(player, payload)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if root then
+		local look = root.CFrame.LookVector
+		local origin = root.Position + look * 2
+		local target = origin + look * 60
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { character }
-		local hit = Workspace:Raycast(root.Position, root.CFrame.LookVector * 100, params)
-		if hit and CollectionService:HasTag(hit.Instance, "TrainingDummy") then
-			local remaining = TrainingService.DamageDummy(hit.Instance, item.Damage)
-			if remaining ~= nil then
-				result.Hit = true
-				result.Damage = item.Damage
-				result.DummyHealth = remaining
+		local hit = Workspace:Raycast(root.Position, look * 100, params)
+		if hit then
+			target = hit.Position
+			if CollectionService:HasTag(hit.Instance, "TrainingDummy") then
+				local remaining = TrainingService.DamageDummy(hit.Instance, item.Damage)
+				if remaining ~= nil then
+					result.Hit = true
+					result.Damage = item.Damage
+					result.DummyHealth = remaining
+				end
 			end
 		end
+		VFXService.Projectile(origin, target, item.Element, result.Damage)
 	end
 	resultRemote:FireClient(player, result)
 end
@@ -706,6 +717,219 @@ function InventoryService.Start()
 end
 
 return InventoryService
+]==])
+
+ResetScript(services, "VFXService", "ModuleScript", [==[local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local shared = ReplicatedStorage:WaitForChild("Shared")
+local Database = require(shared:WaitForChild("Database"))
+local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
+
+local VFXService = {}
+
+local ElementColors = {
+	Feu = Color3.fromRGB(255, 110, 20),
+	Eau = Color3.fromRGB(60, 140, 255),
+	Vent = Color3.fromRGB(150, 255, 220),
+	Terre = Color3.fromRGB(170, 130, 80),
+	Foudre = Color3.fromRGB(255, 230, 60),
+	Ombre = Color3.fromRGB(150, 60, 220),
+	Aucun = Color3.fromRGB(255, 255, 255),
+}
+
+local EyeItems = {
+	sharingan = Color3.fromRGB(255, 40, 40),
+	mangekyo_sharingan = Color3.fromRGB(190, 60, 255),
+	byakugan = Color3.fromRGB(80, 160, 255),
+	rinnegan = Color3.fromRGB(255, 200, 40),
+}
+
+local effectsFolder = Instance.new("Folder")
+effectsFolder.Name = "ShinobiEffects"
+effectsFolder.Parent = Workspace
+
+local eyeStates = {}
+
+local function FloatText(parent, text, color)
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "DamageText"
+	billboard.Size = UDim2.fromOffset(120, 60)
+	billboard.Adornee = parent
+	billboard.AlwaysOnTop = true
+	billboard.Parent = parent
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.fromScale(1, 1)
+	label.Position = UDim2.fromOffset(0, 0)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextScaled = true
+	label.Text = text
+	label.TextColor3 = color
+	label.TextTransparency = 0
+	label.Parent = billboard
+
+	local tween = TweenService:Create(label, TweenInfo.new(0.9), {
+		TextTransparency = 1,
+		Position = UDim2.fromOffset(0, -40),
+	})
+	tween:Play()
+end
+
+function VFXService.Projectile(origin, target, element, damage)
+	local color = ElementColors[element] or ElementColors.Aucun
+	local distance = (target - origin).Magnitude
+	local duration = math.max(0.15, distance / 90)
+	local size = 0.8 + math.min(damage, 100) / 125
+
+	local ball = Instance.new("Part")
+	ball.Name = "Projectile"
+	ball.Shape = Enum.PartType.Ball
+	ball.Size = Vector3.new(size, size, size)
+	ball.Color = color
+	ball.Material = Enum.Material.Neon
+	ball.CanCollide = false
+	ball.CanQuery = false
+	ball.CanTouch = false
+	ball.Anchored = true
+	ball.CFrame = CFrame.new(origin)
+	ball.Parent = effectsFolder
+
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Brightness = 2
+	light.Range = 12
+	light.Parent = ball
+
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Color = ColorSequence.new(color)
+	emitter.Lifetime = NumberRange.new(0.25, 0.5)
+	emitter.Rate = 30
+	emitter.Speed = NumberRange.new(0, 1.5)
+	emitter.Size = NumberSequence.new(0.5, 0)
+	emitter.LightEmission = 1
+	emitter.Parent = ball
+
+	local tween = TweenService:Create(ball, TweenInfo.new(duration), { CFrame = CFrame.new(target) })
+	tween:Play()
+	tween.Completed:Connect(function()
+		local boom = Instance.new("Part")
+		boom.Name = "Impact"
+		boom.Shape = Enum.PartType.Ball
+		boom.Size = Vector3.new(size * 1.5, size * 1.5, size * 1.5)
+		boom.Color = color
+		boom.Material = Enum.Material.Neon
+		boom.CanCollide = false
+		boom.CanQuery = false
+		boom.CanTouch = false
+		boom.Anchored = true
+		boom.CFrame = CFrame.new(target)
+		boom.Parent = effectsFolder
+
+		local boomTween = TweenService:Create(boom, TweenInfo.new(0.4), {
+			Size = boom.Size * 2.5,
+			Transparency = 1,
+		})
+		boomTween:Play()
+
+		if damage > 0 then
+			FloatText(boom, "-" .. damage, color)
+		end
+
+		task.delay(1.1, function()
+			boom:Destroy()
+		end)
+		ball:Destroy()
+	end)
+end
+
+local function ClearEyes(player)
+	local state = eyeStates[player]
+	if state then
+		if state.Connection then
+			state.Connection:Disconnect()
+		end
+		for _, eye in ipairs(state.Eyes) do
+			eye:Destroy()
+		end
+		eyeStates[player] = nil
+	end
+end
+
+function VFXService.UpdateEyes(player)
+	ClearEyes(player)
+	local profile = ProfileService.Get(player)
+	local character = player.Character
+	if not profile or not character then
+		return
+	end
+	local head = character:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	local eyeColor
+	for _, uid in pairs(profile.Equipped) do
+		local instance = ProfileService.FindItem(profile, uid)
+		local item = instance and Database.GetById(instance.Id)
+		if item and EyeItems[item.Id] then
+			eyeColor = EyeItems[item.Id]
+		end
+	end
+	if not eyeColor then
+		return
+	end
+	local eyes = {}
+	for _, x in ipairs({ -0.35, 0.35 }) do
+		local eye = Instance.new("Part")
+		eye.Name = "ShinobiEyeGlow"
+		eye.Shape = Enum.PartType.Ball
+		eye.Size = Vector3.new(0.25, 0.25, 0.25)
+		eye.Color = eyeColor
+		eye.Material = Enum.Material.Neon
+		eye.CanCollide = false
+		eye.CanQuery = false
+		eye.CanTouch = false
+		eye.Anchored = true
+		eye.Parent = effectsFolder
+		local light = Instance.new("PointLight")
+		light.Color = eyeColor
+		light.Brightness = 1.5
+		light.Range = 4
+		light.Parent = eye
+		table.insert(eyes, eye)
+	end
+	local connection = RunService.Heartbeat:Connect(function()
+		if not head.Parent then
+			ClearEyes(player)
+			return
+		end
+		eyes[1].CFrame = head.CFrame * CFrame.new(-0.35, 0.25, -0.55)
+		eyes[2].CFrame = head.CFrame * CFrame.new(0.35, 0.25, -0.55)
+	end)
+	eyeStates[player] = { Eyes = eyes, Connection = connection }
+end
+
+function VFXService.Start()
+	Players.PlayerAdded:Connect(function(player)
+		player.CharacterAdded:Connect(function()
+			VFXService.UpdateEyes(player)
+		end)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		ClearEyes(player)
+	end)
+	for _, player in ipairs(Players:GetPlayers()) do
+		player.CharacterAdded:Connect(function()
+			VFXService.UpdateEyes(player)
+		end)
+	end
+end
+
+return VFXService
 ]==])
 
 ResetScript(services, "AdminService", "ModuleScript", [==[local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -729,6 +953,30 @@ local function GetState(player)
 	return states[player]
 end
 
+local function ApplyFly(player)
+	local state = GetState(player)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local body = root:FindFirstChild("ShinobiFlyVelocity")
+	if state.Noclip then
+		if not body then
+			body = Instance.new("BodyVelocity")
+			body.Name = "ShinobiFlyVelocity"
+			body.MaxForce = Vector3.new(1000000, 1000000, 1000000)
+			body.Velocity = Vector3.zero
+			body.Parent = root
+		end
+	elseif body then
+		body:Destroy()
+	end
+end
+
 local function ApplyState(player)
 	local state = GetState(player)
 	local character = player.Character
@@ -743,8 +991,9 @@ local function ApplyState(player)
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.WalkSpeed = state.Speed and 48 or 16
+		humanoid.WalkSpeed = state.Noclip and 0 or (state.Speed and 48 or 16)
 	end
+	ApplyFly(player)
 end
 
 local function GiveItem(profile, itemId)
@@ -852,6 +1101,27 @@ end
 function AdminService.Start()
 	ReplicatedStorage:WaitForChild(Remotes.AdminAction).OnServerEvent:Connect(OnAdminAction)
 
+	ReplicatedStorage:WaitForChild(Remotes.FlyInput).OnServerEvent:Connect(function(player, velocity)
+		local state = GetState(player)
+		if not state.Noclip then
+			return
+		end
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root or type(velocity) ~= "Vector3" then
+			return
+		end
+		local body = root:FindFirstChild("ShinobiFlyVelocity")
+		if not body then
+			return
+		end
+		local speed = 40
+		if velocity.Magnitude > speed then
+			velocity = velocity.Unit * speed
+		end
+		body.Velocity = velocity
+	end)
+
 	Players.PlayerAdded:Connect(function(player)
 		CheckBan(player)
 		player.CharacterAdded:Connect(function()
@@ -893,9 +1163,11 @@ local ProfileService = require(services:WaitForChild("ProfileService"))
 local TrainingService = require(services:WaitForChild("TrainingService"))
 local RerollService = require(services:WaitForChild("RerollService"))
 local InventoryService = require(services:WaitForChild("InventoryService"))
+local VFXService = require(services:WaitForChild("VFXService"))
 local AdminService = require(services:WaitForChild("AdminService"))
 
 ProfileService.Start()
+VFXService.Start()
 TrainingService.Start()
 RerollService.Start()
 InventoryService.Start()
@@ -926,6 +1198,9 @@ return UIUtils
 ResetClientScript("MainMenu", "LocalScript", [==[local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local shared = ReplicatedStorage:WaitForChild("Shared")
@@ -1156,6 +1431,7 @@ local farmReadyAt = 0
 local pendingSlot = nil
 local slotReadyAt = {}
 local rolling = false
+local noclipActive = false
 
 local function ItemByUID(uid)
 	if not profile or not uid or uid == 0 then
@@ -1403,6 +1679,7 @@ end)
 ReplicatedStorage:WaitForChild(Remotes.AdminResult).OnClientEvent:Connect(function(result)
 	adminMessageLabel.Text = result.Message
 	if result.Toggle == "Noclip" then
+		noclipActive = result.Active
 		noclipButton.Text = "Noclip : " .. (result.Active and "ON" or "OFF")
 	elseif result.Toggle == "Invisible" then
 		invisibleButton.Text = "Invisible : " .. (result.Active and "ON" or "OFF")
@@ -1430,6 +1707,44 @@ task.spawn(function()
 			end
 		end
 	end
+end)
+
+local flyRemote = ReplicatedStorage:WaitForChild(Remotes.FlyInput)
+
+RunService.RenderStepped:Connect(function()
+	if not noclipActive then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local look = camera.CFrame.LookVector
+	local right = camera.CFrame.RightVector
+	local up = Vector3.new(0, 1, 0)
+	local direction = Vector3.zero
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+		direction = direction + look
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+		direction = direction - look
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+		direction = direction + right
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+		direction = direction - right
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+		direction = direction + up
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+		direction = direction - up
+	end
+	if direction.Magnitude > 0 then
+		direction = direction.Unit * 40
+	end
+	flyRemote:FireServer(direction)
 end)
 ]==])
 

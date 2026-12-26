@@ -1,6 +1,9 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
 local shared = ReplicatedStorage:WaitForChild("Shared")
@@ -231,6 +234,7 @@ local farmReadyAt = 0
 local pendingSlot = nil
 local slotReadyAt = {}
 local rolling = false
+local noclipActive = false
 
 local function ItemByUID(uid)
 	if not profile or not uid or uid == 0 then
@@ -478,6 +482,7 @@ end)
 ReplicatedStorage:WaitForChild(Remotes.AdminResult).OnClientEvent:Connect(function(result)
 	adminMessageLabel.Text = result.Message
 	if result.Toggle == "Noclip" then
+		noclipActive = result.Active
 		noclipButton.Text = "Noclip : " .. (result.Active and "ON" or "OFF")
 	elseif result.Toggle == "Invisible" then
 		invisibleButton.Text = "Invisible : " .. (result.Active and "ON" or "OFF")
@@ -505,4 +510,42 @@ task.spawn(function()
 			end
 		end
 	end
+end)
+
+local flyRemote = ReplicatedStorage:WaitForChild(Remotes.FlyInput)
+
+RunService.RenderStepped:Connect(function()
+	if not noclipActive then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local look = camera.CFrame.LookVector
+	local right = camera.CFrame.RightVector
+	local up = Vector3.new(0, 1, 0)
+	local direction = Vector3.zero
+	if UserInputService:IsKeyDown(Enum.KeyCode.W) then
+		direction = direction + look
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.S) then
+		direction = direction - look
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.D) then
+		direction = direction + right
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.A) then
+		direction = direction - right
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+		direction = direction + up
+	end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+		direction = direction - up
+	end
+	if direction.Magnitude > 0 then
+		direction = direction.Unit * 40
+	end
+	flyRemote:FireServer(direction)
 end)

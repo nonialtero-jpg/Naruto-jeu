@@ -11,4 +11,5 @@ return {
 	JutsuResult = "ShinobiJutsuResult",
 	AdminAction = "ShinobiAdminAction",
 	AdminResult = "ShinobiAdminResult",
+	FlyInput = "ShinobiFlyInput",
 }

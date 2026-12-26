@@ -8,6 +8,7 @@ local Database = require(shared:WaitForChild("Database"))
 local Remotes = require(shared:WaitForChild("Remotes"))
 local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
 local TrainingService = require(script.Parent:WaitForChild("TrainingService"))
+local VFXService = require(script.Parent:WaitForChild("VFXService"))
 
 local InventoryService = {}
 
@@ -37,6 +38,7 @@ local function OnEquip(player, payload)
 		profile.Equipped[slot] = instance.UID
 	end
 	ProfileService.MarkDirty(player)
+	VFXService.UpdateEyes(player)
 end
 
 local function OnUnequip(player, payload)
@@ -54,6 +56,7 @@ local function OnUnequip(player, payload)
 		profile.Equipped[slot] = 0
 	end
 	ProfileService.MarkDirty(player)
+	VFXService.UpdateEyes(player)
 end
 
 local function OnUseJutsu(player, payload)
@@ -90,18 +93,25 @@ local function OnUseJutsu(player, payload)
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	if root then
+		local look = root.CFrame.LookVector
+		local origin = root.Position + look * 2
+		local target = origin + look * 60
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { character }
-		local hit = Workspace:Raycast(root.Position, root.CFrame.LookVector * 100, params)
-		if hit and CollectionService:HasTag(hit.Instance, "TrainingDummy") then
-			local remaining = TrainingService.DamageDummy(hit.Instance, item.Damage)
-			if remaining ~= nil then
-				result.Hit = true
-				result.Damage = item.Damage
-				result.DummyHealth = remaining
+		local hit = Workspace:Raycast(root.Position, look * 100, params)
+		if hit then
+			target = hit.Position
+			if CollectionService:HasTag(hit.Instance, "TrainingDummy") then
+				local remaining = TrainingService.DamageDummy(hit.Instance, item.Damage)
+				if remaining ~= nil then
+					result.Hit = true
+					result.Damage = item.Damage
+					result.DummyHealth = remaining
+				end
 			end
 		end
+		VFXService.Projectile(origin, target, item.Element, result.Damage)
 	end
 	resultRemote:FireClient(player, result)
 end

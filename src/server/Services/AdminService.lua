@@ -19,6 +19,30 @@ local function GetState(player)
 	return states[player]
 end
 
+local function ApplyFly(player)
+	local state = GetState(player)
+	local character = player.Character
+	if not character then
+		return
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+	local body = root:FindFirstChild("ShinobiFlyVelocity")
+	if state.Noclip then
+		if not body then
+			body = Instance.new("BodyVelocity")
+			body.Name = "ShinobiFlyVelocity"
+			body.MaxForce = Vector3.new(1000000, 1000000, 1000000)
+			body.Velocity = Vector3.zero
+			body.Parent = root
+		end
+	elseif body then
+		body:Destroy()
+	end
+end
+
 local function ApplyState(player)
 	local state = GetState(player)
 	local character = player.Character
@@ -33,8 +57,9 @@ local function ApplyState(player)
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.WalkSpeed = state.Speed and 48 or 16
+		humanoid.WalkSpeed = state.Noclip and 0 or (state.Speed and 48 or 16)
 	end
+	ApplyFly(player)
 end
 
 local function GiveItem(profile, itemId)
@@ -141,6 +166,27 @@ end
 
 function AdminService.Start()
 	ReplicatedStorage:WaitForChild(Remotes.AdminAction).OnServerEvent:Connect(OnAdminAction)
+
+	ReplicatedStorage:WaitForChild(Remotes.FlyInput).OnServerEvent:Connect(function(player, velocity)
+		local state = GetState(player)
+		if not state.Noclip then
+			return
+		end
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root or type(velocity) ~= "Vector3" then
+			return
+		end
+		local body = root:FindFirstChild("ShinobiFlyVelocity")
+		if not body then
+			return
+		end
+		local speed = 40
+		if velocity.Magnitude > speed then
+			velocity = velocity.Unit * speed
+		end
+		body.Velocity = velocity
+	end)
 
 	Players.PlayerAdded:Connect(function(player)
 		CheckBan(player)
