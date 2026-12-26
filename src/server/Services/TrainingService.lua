@@ -73,7 +73,7 @@ function TrainingService.DamageDummy(part, amount)
 end
 
 function TrainingService.Start()
-	CreateDummy(Vector3.new(0, 5, 40))
+	CreateDummy(Vector3.new(0, 3, 40))
 
 	ReplicatedStorage:WaitForChild(Remotes.Farm).OnServerEvent:Connect(function(player)
 		local profile = ProfileService.Get(player)

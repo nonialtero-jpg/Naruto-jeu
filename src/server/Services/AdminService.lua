@@ -1,6 +1,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
 
 local shared = ReplicatedStorage:WaitForChild("Shared")
 local Database = require(shared:WaitForChild("Database"))
@@ -11,36 +12,13 @@ local AdminService = {}
 
 local banStore = DataStoreService:GetDataStore("ShinobiBans")
 local states = {}
+local flyDirections = {}
 
 local function GetState(player)
 	if not states[player] then
 		states[player] = { Noclip = false, Invisible = false, Speed = false, Fly = false }
 	end
 	return states[player]
-end
-
-local function ApplyFly(player)
-	local state = GetState(player)
-	local character = player.Character
-	if not character then
-		return
-	end
-	local root = character:FindFirstChild("HumanoidRootPart")
-	if not root then
-		return
-	end
-	local body = root:FindFirstChild("ShinobiFlyVelocity")
-	if state.Fly then
-		if not body then
-			body = Instance.new("BodyVelocity")
-			body.Name = "ShinobiFlyVelocity"
-			body.MaxForce = Vector3.new(1000000, 1000000, 1000000)
-			body.Velocity = Vector3.zero
-			body.Parent = root
-		end
-	elseif body then
-		body:Destroy()
-	end
 end
 
 local function ApplyState(player)
@@ -59,7 +37,6 @@ local function ApplyState(player)
 	if humanoid then
 		humanoid.WalkSpeed = state.Fly and 0 or (state.Speed and 48 or 16)
 	end
-	ApplyFly(player)
 end
 
 local function GiveItem(profile, itemId)
@@ -81,6 +58,9 @@ end
 local function Toggle(player, name)
 	local state = GetState(player)
 	state[name] = not state[name]
+	if name == "Fly" and not state.Fly then
+		flyDirections[player] = Vector3.zero
+	end
 	ApplyState(player)
 	local labels = { Noclip = "Noclip", Invisible = "Invisible", Speed = "Vitesse rapide", Fly = "Vol" }
 	return {
@@ -169,23 +149,27 @@ function AdminService.Start()
 
 	ReplicatedStorage:WaitForChild(Remotes.FlyInput).OnServerEvent:Connect(function(player, velocity)
 		local state = GetState(player)
-		if not state.Fly then
-			return
-		end
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart")
-		if not root or type(velocity) ~= "Vector3" then
-			return
-		end
-		local body = root:FindFirstChild("ShinobiFlyVelocity")
-		if not body then
+		if not state.Fly or type(velocity) ~= "Vector3" then
 			return
 		end
 		local speed = 40
 		if velocity.Magnitude > speed then
 			velocity = velocity.Unit * speed
 		end
-		body.Velocity = velocity
+		flyDirections[player] = velocity
+	end)
+
+	RunService.Heartbeat:Connect(function(dt)
+		for player, direction in pairs(flyDirections) do
+			local state = states[player]
+			if state and state.Fly then
+				local character = player.Character
+				local root = character and character:FindFirstChild("HumanoidRootPart")
+				if root then
+					root.CFrame = root.CFrame + direction * dt
+				end
+			end
+		end
 	end)
 
 	Players.PlayerAdded:Connect(function(player)
@@ -197,6 +181,7 @@ function AdminService.Start()
 
 	Players.PlayerRemoving:Connect(function(player)
 		states[player] = nil
+		flyDirections[player] = nil
 	end)
 
 	for _, player in ipairs(Players:GetPlayers()) do
