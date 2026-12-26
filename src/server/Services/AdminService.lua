@@ -14,7 +14,7 @@ local states = {}
 
 local function GetState(player)
 	if not states[player] then
-		states[player] = { Noclip = false, Invisible = false, Speed = false }
+		states[player] = { Noclip = false, Invisible = false, Speed = false, Fly = false }
 	end
 	return states[player]
 end
@@ -30,7 +30,7 @@ local function ApplyFly(player)
 		return
 	end
 	local body = root:FindFirstChild("ShinobiFlyVelocity")
-	if state.Noclip then
+	if state.Fly then
 		if not body then
 			body = Instance.new("BodyVelocity")
 			body.Name = "ShinobiFlyVelocity"
@@ -57,7 +57,7 @@ local function ApplyState(player)
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.WalkSpeed = state.Noclip and 0 or (state.Speed and 48 or 16)
+		humanoid.WalkSpeed = state.Fly and 0 or (state.Speed and 48 or 16)
 	end
 	ApplyFly(player)
 end
@@ -82,7 +82,7 @@ local function Toggle(player, name)
 	local state = GetState(player)
 	state[name] = not state[name]
 	ApplyState(player)
-	local labels = { Noclip = "Noclip", Invisible = "Invisible", Speed = "Vitesse rapide" }
+	local labels = { Noclip = "Noclip", Invisible = "Invisible", Speed = "Vitesse rapide", Fly = "Vol" }
 	return {
 		Ok = true,
 		Message = labels[name] .. " : " .. (state[name] and "ON" or "OFF"),
@@ -153,7 +153,7 @@ local function OnAdminAction(player, payload)
 		result = { Ok = true, Message = "+" .. amount .. " éclats" }
 	elseif payload.Action == "Item" and type(payload.Value) == "string" then
 		result = { Ok = true, Message = GiveItem(profile, payload.Value) }
-	elseif payload.Action == "Noclip" or payload.Action == "Invisible" or payload.Action == "Speed" then
+	elseif payload.Action == "Noclip" or payload.Action == "Invisible" or payload.Action == "Speed" or payload.Action == "Fly" then
 		result = Toggle(player, payload.Action)
 	elseif payload.Action == "Ban" or payload.Action == "Unban" then
 		result = BanOrUnban(payload.Action, payload.Value)
@@ -169,7 +169,7 @@ function AdminService.Start()
 
 	ReplicatedStorage:WaitForChild(Remotes.FlyInput).OnServerEvent:Connect(function(player, velocity)
 		local state = GetState(player)
-		if not state.Noclip then
+		if not state.Fly then
 			return
 		end
 		local character = player.Character

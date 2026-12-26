@@ -1,5 +1,4 @@
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,9 +21,9 @@ local ElementColors = {
 
 local EyeItems = {
 	sharingan = Color3.fromRGB(255, 40, 40),
-	mangekyo_sharingan = Color3.fromRGB(190, 60, 255),
+	mangekyo_sharingan = Color3.fromRGB(140, 50, 220),
 	byakugan = Color3.fromRGB(80, 160, 255),
-	rinnegan = Color3.fromRGB(255, 200, 40),
+	rinnegan = Color3.fromRGB(200, 130, 255),
 }
 
 local effectsFolder = Instance.new("Folder")
@@ -129,9 +128,6 @@ end
 local function ClearEyes(player)
 	local state = eyeStates[player]
 	if state then
-		if state.Connection then
-			state.Connection:Disconnect()
-		end
 		for _, eye in ipairs(state.Eyes) do
 			eye:Destroy()
 		end
@@ -161,19 +157,29 @@ function VFXService.UpdateEyes(player)
 	if not eyeColor then
 		return
 	end
+	local cf = head.CFrame
+	local forward = cf.LookVector
+	local right = cf.RightVector
+	local up = cf.UpVector
+	local center = head.Position + forward * 0.55 + up * 0.15
 	local eyes = {}
-	for _, x in ipairs({ -0.35, 0.35 }) do
+	for _, side in ipairs({ -1, 1 }) do
 		local eye = Instance.new("Part")
 		eye.Name = "ShinobiEyeGlow"
 		eye.Shape = Enum.PartType.Ball
-		eye.Size = Vector3.new(0.25, 0.25, 0.25)
+		eye.Size = Vector3.new(0.35, 0.35, 0.35)
 		eye.Color = eyeColor
 		eye.Material = Enum.Material.Neon
 		eye.CanCollide = false
 		eye.CanQuery = false
 		eye.CanTouch = false
-		eye.Anchored = true
+		eye.Anchored = false
+		eye.CFrame = CFrame.new(center + right * (0.35 * side))
 		eye.Parent = effectsFolder
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = eye
+		weld.Part1 = head
+		weld.Parent = eye
 		local light = Instance.new("PointLight")
 		light.Color = eyeColor
 		light.Brightness = 1.5
@@ -181,15 +187,7 @@ function VFXService.UpdateEyes(player)
 		light.Parent = eye
 		table.insert(eyes, eye)
 	end
-	local connection = RunService.Heartbeat:Connect(function()
-		if not head.Parent then
-			ClearEyes(player)
-			return
-		end
-		eyes[1].CFrame = head.CFrame * CFrame.new(-0.35, 0.25, -0.55)
-		eyes[2].CFrame = head.CFrame * CFrame.new(0.35, 0.25, -0.55)
-	end)
-	eyeStates[player] = { Eyes = eyes, Connection = connection }
+	eyeStates[player] = { Eyes = eyes }
 end
 
 function VFXService.Start()

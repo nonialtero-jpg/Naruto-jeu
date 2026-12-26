@@ -15,7 +15,7 @@ Jeu Roblox de ninja inspiré de Shinobi Life Origin : reroll de jutsus, kekkei g
 - Interface avec **menu principal** : bouton Menu pour accéder au reroll (roue), à l'inventaire et à l'admin
 - Boutons **X** pour fermer chaque panneau
 - **Effets visuels des attaques** : projectiles colorés selon l'élément (feu, eau, vent, terre, foudre, ombre), traînées de particules, explosion à l'impact et dégâts flottants
-- **Yeux lumineux** avec les kekkei genkai oculaires équipés : Sharingan (rouge), Mangekyo (violet), Byakugan (bleu), Rinnegan (or)
+- **Yeux lumineux soudés au visage** avec les kekkei genkai oculaires équipés : Sharingan (rouge), Mangekyo (violet), Byakugan (bleu), Rinnegan (mauve)
 - Commandes **Admin réservées au propriétaire** : donner des éclats et des items, noclip, invisible, vitesse, vol et ban
 
 ## Arborescence
@@ -65,7 +65,7 @@ Le script réinstalle proprement `Shared`, `Services`, `Bootstrap` et les script
 - **Inventaire** : dans le menu ; clic sur une technique pour l'équiper, clic sur un slot équipé pour le retirer. Bouton **X** pour fermer.
 - **Utiliser** : dans l'inventaire, lance le jutsu équipé du slot en visant le dummy d'entraînement ; le projectile et l'impact sont visibles.
 - **Entraînement** (haut gauche) : rapporte 40 à 120 éclats, 60 s de recharge.
-- **Vol en noclip** (admin) : active le noclip dans le panneau Admin, puis **ZQSD** pour voler dans la direction de la caméra, **Espace** pour monter, **Maj/Ctrl** pour descendre.
+- **Vol** (admin) : active **Vol** dans le panneau Admin ; tu advances **là où tu regardes** (regarde en haut pour monter, en bas pour descendre). Reclique sur **Vol** pour arrêter. Active aussi **Noclip** pour traverser les murs.
 - **Admin** : dans le menu, visible uniquement pour le propriétaire du jeu.
 
 ## Permissions administrateur
@@ -74,7 +74,8 @@ Seul le propriétaire du jeu peut utiliser le panneau **Admin** (vérification c
 
 Le panneau Admin permet :
 - de donner des éclats (+500, +5000) et des items (Rasengan, Rinnegan, Kage Suprême)
-- **Noclip** : traverser les murs et **voler**
+- **Noclip** : traverser les murs
+- **Vol** : voler en regardant simplement la direction
 - **Invisible** : rendre son personnage invisible
 - **Vitesse rapide** : avancer beaucoup plus vite
 - **Ban / Unban** : bannir ou rétablir un joueur (pseudo d'un joueur en ligne ou UserId) ; le ban est sauvegardé et le joueur est expulsé

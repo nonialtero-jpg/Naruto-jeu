@@ -720,7 +720,6 @@ return InventoryService
 ]==])
 
 ResetScript(services, "VFXService", "ModuleScript", [==[local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -743,9 +742,9 @@ local ElementColors = {
 
 local EyeItems = {
 	sharingan = Color3.fromRGB(255, 40, 40),
-	mangekyo_sharingan = Color3.fromRGB(190, 60, 255),
+	mangekyo_sharingan = Color3.fromRGB(140, 50, 220),
 	byakugan = Color3.fromRGB(80, 160, 255),
-	rinnegan = Color3.fromRGB(255, 200, 40),
+	rinnegan = Color3.fromRGB(200, 130, 255),
 }
 
 local effectsFolder = Instance.new("Folder")
@@ -850,9 +849,6 @@ end
 local function ClearEyes(player)
 	local state = eyeStates[player]
 	if state then
-		if state.Connection then
-			state.Connection:Disconnect()
-		end
 		for _, eye in ipairs(state.Eyes) do
 			eye:Destroy()
 		end
@@ -882,19 +878,29 @@ function VFXService.UpdateEyes(player)
 	if not eyeColor then
 		return
 	end
+	local cf = head.CFrame
+	local forward = cf.LookVector
+	local right = cf.RightVector
+	local up = cf.UpVector
+	local center = head.Position + forward * 0.55 + up * 0.15
 	local eyes = {}
-	for _, x in ipairs({ -0.35, 0.35 }) do
+	for _, side in ipairs({ -1, 1 }) do
 		local eye = Instance.new("Part")
 		eye.Name = "ShinobiEyeGlow"
 		eye.Shape = Enum.PartType.Ball
-		eye.Size = Vector3.new(0.25, 0.25, 0.25)
+		eye.Size = Vector3.new(0.35, 0.35, 0.35)
 		eye.Color = eyeColor
 		eye.Material = Enum.Material.Neon
 		eye.CanCollide = false
 		eye.CanQuery = false
 		eye.CanTouch = false
-		eye.Anchored = true
+		eye.Anchored = false
+		eye.CFrame = CFrame.new(center + right * (0.35 * side))
 		eye.Parent = effectsFolder
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = eye
+		weld.Part1 = head
+		weld.Parent = eye
 		local light = Instance.new("PointLight")
 		light.Color = eyeColor
 		light.Brightness = 1.5
@@ -902,15 +908,7 @@ function VFXService.UpdateEyes(player)
 		light.Parent = eye
 		table.insert(eyes, eye)
 	end
-	local connection = RunService.Heartbeat:Connect(function()
-		if not head.Parent then
-			ClearEyes(player)
-			return
-		end
-		eyes[1].CFrame = head.CFrame * CFrame.new(-0.35, 0.25, -0.55)
-		eyes[2].CFrame = head.CFrame * CFrame.new(0.35, 0.25, -0.55)
-	end)
-	eyeStates[player] = { Eyes = eyes, Connection = connection }
+	eyeStates[player] = { Eyes = eyes }
 end
 
 function VFXService.Start()
@@ -948,7 +946,7 @@ local states = {}
 
 local function GetState(player)
 	if not states[player] then
-		states[player] = { Noclip = false, Invisible = false, Speed = false }
+		states[player] = { Noclip = false, Invisible = false, Speed = false, Fly = false }
 	end
 	return states[player]
 end
@@ -964,7 +962,7 @@ local function ApplyFly(player)
 		return
 	end
 	local body = root:FindFirstChild("ShinobiFlyVelocity")
-	if state.Noclip then
+	if state.Fly then
 		if not body then
 			body = Instance.new("BodyVelocity")
 			body.Name = "ShinobiFlyVelocity"
@@ -991,7 +989,7 @@ local function ApplyState(player)
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid then
-		humanoid.WalkSpeed = state.Noclip and 0 or (state.Speed and 48 or 16)
+		humanoid.WalkSpeed = state.Fly and 0 or (state.Speed and 48 or 16)
 	end
 	ApplyFly(player)
 end
@@ -1016,7 +1014,7 @@ local function Toggle(player, name)
 	local state = GetState(player)
 	state[name] = not state[name]
 	ApplyState(player)
-	local labels = { Noclip = "Noclip", Invisible = "Invisible", Speed = "Vitesse rapide" }
+	local labels = { Noclip = "Noclip", Invisible = "Invisible", Speed = "Vitesse rapide", Fly = "Vol" }
 	return {
 		Ok = true,
 		Message = labels[name] .. " : " .. (state[name] and "ON" or "OFF"),
@@ -1087,7 +1085,7 @@ local function OnAdminAction(player, payload)
 		result = { Ok = true, Message = "+" .. amount .. " éclats" }
 	elseif payload.Action == "Item" and type(payload.Value) == "string" then
 		result = { Ok = true, Message = GiveItem(profile, payload.Value) }
-	elseif payload.Action == "Noclip" or payload.Action == "Invisible" or payload.Action == "Speed" then
+	elseif payload.Action == "Noclip" or payload.Action == "Invisible" or payload.Action == "Speed" or payload.Action == "Fly" then
 		result = Toggle(player, payload.Action)
 	elseif payload.Action == "Ban" or payload.Action == "Unban" then
 		result = BanOrUnban(payload.Action, payload.Value)
@@ -1103,7 +1101,7 @@ function AdminService.Start()
 
 	ReplicatedStorage:WaitForChild(Remotes.FlyInput).OnServerEvent:Connect(function(player, velocity)
 		local state = GetState(player)
-		if not state.Noclip then
+		if not state.Fly then
 			return
 		end
 		local character = player.Character
@@ -1199,7 +1197,6 @@ ResetClientScript("MainMenu", "LocalScript", [==[local Players = game:GetService
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
@@ -1361,7 +1358,7 @@ UIUtils.Create("UIListLayout", listFrame, {
 	Padding = UDim.new(0, 4),
 })
 
-local adminPanel = MakePanel("AdminPanel", UDim2.fromOffset(360, 600), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+local adminPanel = MakePanel("AdminPanel", UDim2.fromOffset(360, 650), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
 local adminTitle = MakeLabel(adminPanel, "Title", "Admin - Propriétaire", UDim2.fromOffset(20, 16), UDim2.fromOffset(320, 34))
 adminTitle.Font = Enum.Font.GothamBold
 adminTitle.TextSize = 22
@@ -1386,13 +1383,14 @@ MakeLabel(adminPanel, "TravelTitle", "Mode voyage", UDim2.fromOffset(20, 264), U
 local noclipButton = MakeAdminButton("Noclip", "Noclip : OFF", 292, "Noclip")
 local invisibleButton = MakeAdminButton("Invisible", "Invisible : OFF", 332, "Invisible")
 local speedButton = MakeAdminButton("Speed", "Vitesse rapide : OFF", 372, "Speed")
+local volButton = MakeAdminButton("Fly", "Vol : OFF", 412, "Fly")
 
-MakeLabel(adminPanel, "ModerationTitle", "Modération", UDim2.fromOffset(20, 416), UDim2.fromOffset(320, 24))
+MakeLabel(adminPanel, "ModerationTitle", "Modération", UDim2.fromOffset(20, 456), UDim2.fromOffset(320, 24))
 
 local playerBox = UIUtils.Create("TextBox", adminPanel, {
 	Name = "PlayerBox",
 	Size = UDim2.fromOffset(320, 36),
-	Position = UDim2.fromOffset(20, 444),
+	Position = UDim2.fromOffset(20, 484),
 	BackgroundColor3 = ColorSlot,
 	Font = Enum.Font.Gotham,
 	TextSize = 14,
@@ -1402,16 +1400,16 @@ local playerBox = UIUtils.Create("TextBox", adminPanel, {
 })
 UIUtils.Corner(playerBox, 6)
 
-local banButton = MakeButton(adminPanel, "Ban", "Ban", UDim2.fromOffset(20, 488), UDim2.fromOffset(155, 36), Color3.fromRGB(180, 60, 60))
+local banButton = MakeButton(adminPanel, "Ban", "Ban", UDim2.fromOffset(20, 528), UDim2.fromOffset(155, 36), Color3.fromRGB(180, 60, 60))
 banButton.Activated:Connect(function()
 	ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = "Ban", Value = playerBox.Text })
 end)
-local unbanButton = MakeButton(adminPanel, "Unban", "Unban", UDim2.fromOffset(185, 488), UDim2.fromOffset(155, 36), Color3.fromRGB(90, 90, 110))
+local unbanButton = MakeButton(adminPanel, "Unban", "Unban", UDim2.fromOffset(185, 528), UDim2.fromOffset(155, 36), Color3.fromRGB(90, 90, 110))
 unbanButton.Activated:Connect(function()
 	ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = "Unban", Value = playerBox.Text })
 end)
 
-local adminMessageLabel = MakeLabel(adminPanel, "Message", "", UDim2.fromOffset(20, 536), UDim2.fromOffset(320, 52))
+local adminMessageLabel = MakeLabel(adminPanel, "Message", "", UDim2.fromOffset(20, 576), UDim2.fromOffset(320, 52))
 adminMessageLabel.TextWrapped = true
 
 local hitMarker = UIUtils.Create("TextLabel", screenGui, {
@@ -1431,7 +1429,7 @@ local farmReadyAt = 0
 local pendingSlot = nil
 local slotReadyAt = {}
 local rolling = false
-local noclipActive = false
+local flyActive = false
 
 local function ItemByUID(uid)
 	if not profile or not uid or uid == 0 then
@@ -1679,8 +1677,10 @@ end)
 ReplicatedStorage:WaitForChild(Remotes.AdminResult).OnClientEvent:Connect(function(result)
 	adminMessageLabel.Text = result.Message
 	if result.Toggle == "Noclip" then
-		noclipActive = result.Active
 		noclipButton.Text = "Noclip : " .. (result.Active and "ON" or "OFF")
+	elseif result.Toggle == "Fly" then
+		flyActive = result.Active
+		volButton.Text = "Vol : " .. (result.Active and "ON" or "OFF")
 	elseif result.Toggle == "Invisible" then
 		invisibleButton.Text = "Invisible : " .. (result.Active and "ON" or "OFF")
 	elseif result.Toggle == "Speed" then
@@ -1712,39 +1712,14 @@ end)
 local flyRemote = ReplicatedStorage:WaitForChild(Remotes.FlyInput)
 
 RunService.RenderStepped:Connect(function()
-	if not noclipActive then
+	if not flyActive then
 		return
 	end
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
 	end
-	local look = camera.CFrame.LookVector
-	local right = camera.CFrame.RightVector
-	local up = Vector3.new(0, 1, 0)
-	local direction = Vector3.zero
-	if UserInputService:IsKeyDown(Enum.KeyCode.W) then
-		direction = direction + look
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.S) then
-		direction = direction - look
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.D) then
-		direction = direction + right
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.A) then
-		direction = direction - right
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-		direction = direction + up
-	end
-	if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-		direction = direction - up
-	end
-	if direction.Magnitude > 0 then
-		direction = direction.Unit * 40
-	end
-	flyRemote:FireServer(direction)
+	flyRemote:FireServer(camera.CFrame.LookVector * 40)
 end)
 ]==])
 
