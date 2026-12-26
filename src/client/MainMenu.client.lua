@@ -161,28 +161,58 @@ UIUtils.Create("UIListLayout", listFrame, {
 	Padding = UDim.new(0, 4),
 })
 
-local adminPanel = MakePanel("AdminPanel", UDim2.fromOffset(360, 360), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+local adminPanel = MakePanel("AdminPanel", UDim2.fromOffset(360, 600), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
 local adminTitle = MakeLabel(adminPanel, "Title", "Admin - Propriétaire", UDim2.fromOffset(20, 16), UDim2.fromOffset(320, 34))
 adminTitle.Font = Enum.Font.GothamBold
 adminTitle.TextSize = 22
 adminTitle.TextXAlignment = Enum.TextXAlignment.Center
 local adminCloseButton = MakeCloseButton(adminPanel)
-local adminMessageLabel = MakeLabel(adminPanel, "Message", "", UDim2.fromOffset(20, 312), UDim2.fromOffset(320, 40))
-adminMessageLabel.TextWrapped = true
 
 local function MakeAdminButton(name, text, y, action, value)
-	local button = MakeButton(adminPanel, name, text, UDim2.fromOffset(20, y), UDim2.fromOffset(320, 40))
+	local button = MakeButton(adminPanel, name, text, UDim2.fromOffset(20, y), UDim2.fromOffset(320, 36))
 	button.Activated:Connect(function()
 		ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = action, Value = value })
 	end)
 	return button
 end
 
-MakeAdminButton("Give500", "+500 éclats", 70, "Shards", 500)
-MakeAdminButton("Give5000", "+5000 éclats", 118, "Shards", 5000)
-MakeAdminButton("GiveRasengan", "Donner Rasengan", 166, "Item", "rasengan")
-MakeAdminButton("GiveRinnegan", "Donner Rinnegan", 214, "Item", "rinnegan")
-MakeAdminButton("GiveKage", "Donner Kage Suprême", 262, "Item", "kage_supreme")
+MakeAdminButton("Give500", "+500 éclats", 60, "Shards", 500)
+MakeAdminButton("Give5000", "+5000 éclats", 100, "Shards", 5000)
+MakeAdminButton("GiveRasengan", "Donner Rasengan", 140, "Item", "rasengan")
+MakeAdminButton("GiveRinnegan", "Donner Rinnegan", 180, "Item", "rinnegan")
+MakeAdminButton("GiveKage", "Donner Kage Suprême", 220, "Item", "kage_supreme")
+
+MakeLabel(adminPanel, "TravelTitle", "Mode voyage", UDim2.fromOffset(20, 264), UDim2.fromOffset(320, 24))
+local noclipButton = MakeAdminButton("Noclip", "Noclip : OFF", 292, "Noclip")
+local invisibleButton = MakeAdminButton("Invisible", "Invisible : OFF", 332, "Invisible")
+local speedButton = MakeAdminButton("Speed", "Vitesse rapide : OFF", 372, "Speed")
+
+MakeLabel(adminPanel, "ModerationTitle", "Modération", UDim2.fromOffset(20, 416), UDim2.fromOffset(320, 24))
+
+local playerBox = UIUtils.Create("TextBox", adminPanel, {
+	Name = "PlayerBox",
+	Size = UDim2.fromOffset(320, 36),
+	Position = UDim2.fromOffset(20, 444),
+	BackgroundColor3 = ColorSlot,
+	Font = Enum.Font.Gotham,
+	TextSize = 14,
+	Text = "",
+	PlaceholderText = "Pseudo en ligne ou UserId",
+	TextColor3 = ColorText,
+})
+UIUtils.Corner(playerBox, 6)
+
+local banButton = MakeButton(adminPanel, "Ban", "Ban", UDim2.fromOffset(20, 488), UDim2.fromOffset(155, 36), Color3.fromRGB(180, 60, 60))
+banButton.Activated:Connect(function()
+	ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = "Ban", Value = playerBox.Text })
+end)
+local unbanButton = MakeButton(adminPanel, "Unban", "Unban", UDim2.fromOffset(185, 488), UDim2.fromOffset(155, 36), Color3.fromRGB(90, 90, 110))
+unbanButton.Activated:Connect(function()
+	ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = "Unban", Value = playerBox.Text })
+end)
+
+local adminMessageLabel = MakeLabel(adminPanel, "Message", "", UDim2.fromOffset(20, 536), UDim2.fromOffset(320, 52))
+adminMessageLabel.TextWrapped = true
 
 local hitMarker = UIUtils.Create("TextLabel", screenGui, {
 	Name = "HitMarker",
@@ -447,6 +477,13 @@ end)
 
 ReplicatedStorage:WaitForChild(Remotes.AdminResult).OnClientEvent:Connect(function(result)
 	adminMessageLabel.Text = result.Message
+	if result.Toggle == "Noclip" then
+		noclipButton.Text = "Noclip : " .. (result.Active and "ON" or "OFF")
+	elseif result.Toggle == "Invisible" then
+		invisibleButton.Text = "Invisible : " .. (result.Active and "ON" or "OFF")
+	elseif result.Toggle == "Speed" then
+		speedButton.Text = "Vitesse rapide : " .. (result.Active and "ON" or "OFF")
+	end
 end)
 
 task.spawn(function()

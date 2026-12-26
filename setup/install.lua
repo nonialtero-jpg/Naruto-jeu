@@ -57,7 +57,7 @@ ResetScript(shared, "Config", "ModuleScript", [==[return {
 	DummyMaxHealth = 1000,
 	DummyRespawnDelay = 5,
 	SaveDebounce = 5,
-	OwnerUserIds = {},
+	OwnerUserIds = { 9511315089 },
 	DataStoreName = "ShinobiProfiles",
 }
 ]==])
@@ -709,6 +709,8 @@ return InventoryService
 ]==])
 
 ResetScript(services, "AdminService", "ModuleScript", [==[local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Players = game:GetService("Players")
+local DataStoreService = game:GetService("DataStoreService")
 
 local shared = ReplicatedStorage:WaitForChild("Shared")
 local Database = require(shared:WaitForChild("Database"))
@@ -716,6 +718,34 @@ local Remotes = require(shared:WaitForChild("Remotes"))
 local ProfileService = require(script.Parent:WaitForChild("ProfileService"))
 
 local AdminService = {}
+
+local banStore = DataStoreService:GetDataStore("ShinobiBans")
+local states = {}
+
+local function GetState(player)
+	if not states[player] then
+		states[player] = { Noclip = false, Invisible = false, Speed = false }
+	end
+	return states[player]
+end
+
+local function ApplyState(player)
+	local state = GetState(player)
+	local character = player.Character
+	if not character then
+		return
+	end
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.CanCollide = not state.Noclip
+			part.Transparency = state.Invisible and 1 or 0
+		end
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.WalkSpeed = state.Speed and 48 or 16
+	end
+end
 
 local function GiveItem(profile, itemId)
 	local item = Database.GetById(itemId)
@@ -733,30 +763,112 @@ local function GiveItem(profile, itemId)
 	return "Item donné : " .. item.Name
 end
 
-function AdminService.Start()
-	ReplicatedStorage:WaitForChild(Remotes.AdminAction).OnServerEvent:Connect(function(player, payload)
-		local resultRemote = ReplicatedStorage:WaitForChild(Remotes.AdminResult)
-		if not ProfileService.IsAdmin(player) then
-			resultRemote:FireClient(player, { Ok = false, Message = "Accès refusé : réservé au propriétaire." })
-			return
-		end
-		local profile = ProfileService.Get(player)
-		if not profile or type(payload) ~= "table" then
-			return
-		end
-		local message
-		if payload.Action == "Shards" and type(payload.Value) == "number" then
-			local amount = math.clamp(math.floor(payload.Value), 0, 1000000)
-			profile.Shards = profile.Shards + amount
-			message = "+" .. amount .. " éclats"
-		elseif payload.Action == "Item" and type(payload.Value) == "string" then
-			message = GiveItem(profile, payload.Value)
+local function Toggle(player, name)
+	local state = GetState(player)
+	state[name] = not state[name]
+	ApplyState(player)
+	local labels = { Noclip = "Noclip", Invisible = "Invisible", Speed = "Vitesse rapide" }
+	return {
+		Ok = true,
+		Message = labels[name] .. " : " .. (state[name] and "ON" or "OFF"),
+		Toggle = name,
+		Active = state[name],
+	}
+end
+
+local function BanOrUnban(action, value)
+	if type(value) ~= "string" or value == "" then
+		return { Ok = false, Message = "Entre un pseudo ou un UserId." }
+	end
+	local key
+	local targetName = value
+	local target = Players:FindFirstChild(value)
+	if target then
+		key = tostring(target.UserId)
+		targetName = target.Name
+	else
+		local asNumber = tonumber(value)
+		if asNumber then
+			key = tostring(asNumber)
 		else
-			message = "Action invalide."
+			return { Ok = false, Message = "Joueur introuvable. Il doit être en ligne, ou donne son UserId." }
 		end
-		ProfileService.MarkDirty(player)
-		resultRemote:FireClient(player, { Ok = true, Message = message })
+	end
+	local ok, err = pcall(function()
+		if action == "Ban" then
+			banStore:SetAsync(key, true)
+		else
+			banStore:UpdateAsync(key, function()
+				return nil
+			end)
+		end
 	end)
+	if not ok then
+		return { Ok = false, Message = "Erreur sauvegarde : " .. tostring(err) }
+	end
+	if action == "Ban" and target then
+		target:Kick("Vous avez été banni de ce jeu.")
+	end
+	return { Ok = true, Message = targetName .. (action == "Ban" and " a été banni." or " a été débanni.") }
+end
+
+local function CheckBan(player)
+	local ok, banned = pcall(function()
+		return banStore:GetAsync(tostring(player.UserId))
+	end)
+	if ok and banned then
+		player:Kick("Vous avez été banni de ce jeu.")
+	end
+end
+
+local function OnAdminAction(player, payload)
+	local resultRemote = ReplicatedStorage:WaitForChild(Remotes.AdminResult)
+	if not ProfileService.IsAdmin(player) then
+		resultRemote:FireClient(player, { Ok = false, Message = "Accès refusé : réservé au propriétaire." })
+		return
+	end
+	local profile = ProfileService.Get(player)
+	if not profile or type(payload) ~= "table" then
+		return
+	end
+	local result
+	if payload.Action == "Shards" and type(payload.Value) == "number" then
+		local amount = math.clamp(math.floor(payload.Value), 0, 1000000)
+		profile.Shards = profile.Shards + amount
+		result = { Ok = true, Message = "+" .. amount .. " éclats" }
+	elseif payload.Action == "Item" and type(payload.Value) == "string" then
+		result = { Ok = true, Message = GiveItem(profile, payload.Value) }
+	elseif payload.Action == "Noclip" or payload.Action == "Invisible" or payload.Action == "Speed" then
+		result = Toggle(player, payload.Action)
+	elseif payload.Action == "Ban" or payload.Action == "Unban" then
+		result = BanOrUnban(payload.Action, payload.Value)
+	else
+		result = { Ok = false, Message = "Action invalide." }
+	end
+	ProfileService.MarkDirty(player)
+	resultRemote:FireClient(player, result)
+end
+
+function AdminService.Start()
+	ReplicatedStorage:WaitForChild(Remotes.AdminAction).OnServerEvent:Connect(OnAdminAction)
+
+	Players.PlayerAdded:Connect(function(player)
+		CheckBan(player)
+		player.CharacterAdded:Connect(function()
+			ApplyState(player)
+		end)
+	end)
+
+	Players.PlayerRemoving:Connect(function(player)
+		states[player] = nil
+	end)
+
+	for _, player in ipairs(Players:GetPlayers()) do
+		CheckBan(player)
+		player.CharacterAdded:Connect(function()
+			ApplyState(player)
+		end)
+	end
 end
 
 return AdminService
@@ -974,28 +1086,58 @@ UIUtils.Create("UIListLayout", listFrame, {
 	Padding = UDim.new(0, 4),
 })
 
-local adminPanel = MakePanel("AdminPanel", UDim2.fromOffset(360, 360), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
+local adminPanel = MakePanel("AdminPanel", UDim2.fromOffset(360, 600), UDim2.fromScale(0.5, 0.5), Vector2.new(0.5, 0.5))
 local adminTitle = MakeLabel(adminPanel, "Title", "Admin - Propriétaire", UDim2.fromOffset(20, 16), UDim2.fromOffset(320, 34))
 adminTitle.Font = Enum.Font.GothamBold
 adminTitle.TextSize = 22
 adminTitle.TextXAlignment = Enum.TextXAlignment.Center
 local adminCloseButton = MakeCloseButton(adminPanel)
-local adminMessageLabel = MakeLabel(adminPanel, "Message", "", UDim2.fromOffset(20, 312), UDim2.fromOffset(320, 40))
-adminMessageLabel.TextWrapped = true
 
 local function MakeAdminButton(name, text, y, action, value)
-	local button = MakeButton(adminPanel, name, text, UDim2.fromOffset(20, y), UDim2.fromOffset(320, 40))
+	local button = MakeButton(adminPanel, name, text, UDim2.fromOffset(20, y), UDim2.fromOffset(320, 36))
 	button.Activated:Connect(function()
 		ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = action, Value = value })
 	end)
 	return button
 end
 
-MakeAdminButton("Give500", "+500 éclats", 70, "Shards", 500)
-MakeAdminButton("Give5000", "+5000 éclats", 118, "Shards", 5000)
-MakeAdminButton("GiveRasengan", "Donner Rasengan", 166, "Item", "rasengan")
-MakeAdminButton("GiveRinnegan", "Donner Rinnegan", 214, "Item", "rinnegan")
-MakeAdminButton("GiveKage", "Donner Kage Suprême", 262, "Item", "kage_supreme")
+MakeAdminButton("Give500", "+500 éclats", 60, "Shards", 500)
+MakeAdminButton("Give5000", "+5000 éclats", 100, "Shards", 5000)
+MakeAdminButton("GiveRasengan", "Donner Rasengan", 140, "Item", "rasengan")
+MakeAdminButton("GiveRinnegan", "Donner Rinnegan", 180, "Item", "rinnegan")
+MakeAdminButton("GiveKage", "Donner Kage Suprême", 220, "Item", "kage_supreme")
+
+MakeLabel(adminPanel, "TravelTitle", "Mode voyage", UDim2.fromOffset(20, 264), UDim2.fromOffset(320, 24))
+local noclipButton = MakeAdminButton("Noclip", "Noclip : OFF", 292, "Noclip")
+local invisibleButton = MakeAdminButton("Invisible", "Invisible : OFF", 332, "Invisible")
+local speedButton = MakeAdminButton("Speed", "Vitesse rapide : OFF", 372, "Speed")
+
+MakeLabel(adminPanel, "ModerationTitle", "Modération", UDim2.fromOffset(20, 416), UDim2.fromOffset(320, 24))
+
+local playerBox = UIUtils.Create("TextBox", adminPanel, {
+	Name = "PlayerBox",
+	Size = UDim2.fromOffset(320, 36),
+	Position = UDim2.fromOffset(20, 444),
+	BackgroundColor3 = ColorSlot,
+	Font = Enum.Font.Gotham,
+	TextSize = 14,
+	Text = "",
+	PlaceholderText = "Pseudo en ligne ou UserId",
+	TextColor3 = ColorText,
+})
+UIUtils.Corner(playerBox, 6)
+
+local banButton = MakeButton(adminPanel, "Ban", "Ban", UDim2.fromOffset(20, 488), UDim2.fromOffset(155, 36), Color3.fromRGB(180, 60, 60))
+banButton.Activated:Connect(function()
+	ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = "Ban", Value = playerBox.Text })
+end)
+local unbanButton = MakeButton(adminPanel, "Unban", "Unban", UDim2.fromOffset(185, 488), UDim2.fromOffset(155, 36), Color3.fromRGB(90, 90, 110))
+unbanButton.Activated:Connect(function()
+	ReplicatedStorage:WaitForChild(Remotes.AdminAction):FireServer({ Action = "Unban", Value = playerBox.Text })
+end)
+
+local adminMessageLabel = MakeLabel(adminPanel, "Message", "", UDim2.fromOffset(20, 536), UDim2.fromOffset(320, 52))
+adminMessageLabel.TextWrapped = true
 
 local hitMarker = UIUtils.Create("TextLabel", screenGui, {
 	Name = "HitMarker",
@@ -1260,6 +1402,13 @@ end)
 
 ReplicatedStorage:WaitForChild(Remotes.AdminResult).OnClientEvent:Connect(function(result)
 	adminMessageLabel.Text = result.Message
+	if result.Toggle == "Noclip" then
+		noclipButton.Text = "Noclip : " .. (result.Active and "ON" or "OFF")
+	elseif result.Toggle == "Invisible" then
+		invisibleButton.Text = "Invisible : " .. (result.Active and "ON" or "OFF")
+	elseif result.Toggle == "Speed" then
+		speedButton.Text = "Vitesse rapide : " .. (result.Active and "ON" or "OFF")
+	end
 end)
 
 task.spawn(function()

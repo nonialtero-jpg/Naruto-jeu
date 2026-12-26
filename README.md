@@ -67,13 +67,14 @@ Le script réinstalle proprement `Shared`, `Services`, `Bootstrap` et les script
 
 ## Permissions administrateur
 
-Seul le propriétaire du jeu peut utiliser le panneau **Admin** : donner des éclats ou des items. Les autres joueurs n'ont pas accès (vérification côté serveur).
+Seul le propriétaire du jeu peut utiliser le panneau **Admin** (vérification côté serveur : les autres joueurs n'y ont pas accès). Le UserId du propriétaire est configuré dans `src/shared/Config.lua` (`OwnerUserIds`).
 
-Pour activer, mets ton **UserId Roblox** dans `src/shared/Config.lua` :
-
-`OwnerUserIds = { 123456789 }`
-
-(remplace `123456789` par ton UserId)
+Le panneau Admin permet :
+- de donner des éclats (+500, +5000) et des items (Rasengan, Rinnegan, Kage Suprême)
+- **Noclip** : traverser les murs
+- **Invisible** : rendre son personnage invisible
+- **Vitesse rapide** : avancer beaucoup plus vite
+- **Ban / Unban** : bannir ou rétablir un joueur (pseudo d'un joueur en ligne ou UserId) ; le ban est sauvegardé et le joueur est expulsé
 
 ## Personnalisation
 
