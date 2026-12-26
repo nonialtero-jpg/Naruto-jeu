@@ -24,7 +24,19 @@ src/
   client/                      interface (LocalScripts)
 ```
 
-## Installation dans Roblox Studio
+## Installation automatique (recommandé)
+
+Le script `setup/install.lua` installe **tout le jeu en un seul copier-coller** :
+
+1. Ouvre ce lien : https://raw.githubusercontent.com/nonialtero-jpg/Naruto-jeu/vibe/shinobi-reroll-44c6cd/setup/install.lua
+2. **Ctrl+A** puis **Ctrl+C** pour copier tout le code.
+3. Dans Roblox Studio, clique sur **Commande** dans la barre d'outils pour ouvrir la console de commande.
+4. Colle le code dans la zone de commande et exécute-le (bouton à droite de la zone).
+5. Attends le message « Installation terminée », puis clique sur **Play**.
+
+Le script réinstalle proprement `Shared`, `Services`, `Bootstrap` et les scripts client. Le reste de ta map n'est pas touché.
+
+## Installation manuelle (fichier par fichier)
 
 1. Crée un projet Roblox (template de base).
 2. Crée les dossiers `Shared` dans ReplicatedStorage, `Services` dans ServerStorage.
